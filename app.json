@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Kafka Gym",
+    "slug": "kafka-gym",
+    "version": "1.0.0",
+    "scheme": "kafkagym",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#101311",
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.kafkagym.mobile",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.kafkagym.mobile",
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive.png",
+        "backgroundColor": "#101311"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#101311",
+          "image": "./assets/adaptive.png",
+          "imageWidth": 124
+        }
+      ]
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "d8948838-b084-4d21-827e-067b39fa032a"
+      }
+    }
+  }
+}
