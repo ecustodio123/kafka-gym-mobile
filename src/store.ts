@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { expandedSeed, seed } from './catalog.ts';
 import { localDayRange, maxSets } from './model.ts';
-import type { Day, Exercise, ExerciseInput, Planned, Profile, Routine, RoutineInput, Session, SessionExercise, SessionSummary, SetEntry } from './model.ts';
+import type { Day, Exercise, ExerciseInput, Planned, Profile, Routine, RoutineInput, Session, SessionExercise, SessionSummary, SetEntry, WorkoutExercise, WorkoutSet } from './model.ts';
 
 type DB = Pick<SQLiteDatabase, 'execSync' | 'runSync' | 'getFirstSync' | 'getAllSync' | 'withTransactionSync'>;
 
@@ -67,12 +67,21 @@ function initializeSchema(db: DB) {
 export function migrate(db: DB) {
   db.execSync('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
   const version = db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
-  if (version >= 2) return;
+  if (version >= 4) return;
 
   db.withTransactionSync(() => {
     if (version === 0) initializeSchema(db);
-    insertCatalog(db, expandedSeed);
-    db.execSync('PRAGMA user_version = 2;');
+    if (version < 2) insertCatalog(db, expandedSeed);
+    if (version < 3) db.execSync(`ALTER TABLE session_sets ADD COLUMN loadCleared INTEGER
+      NOT NULL DEFAULT 0 CHECK (loadCleared IN (0, 1));`);
+    db.execSync(`
+      CREATE TABLE app_preferences (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        welcome_seen INTEGER NOT NULL DEFAULT 0 CHECK (welcome_seen IN (0, 1))
+      );
+      INSERT INTO app_preferences (id) VALUES (1);
+      PRAGMA user_version = 4;
+    `);
   });
 }
 
@@ -100,6 +109,12 @@ export function createStore(db: DB) {
   }
 
   return {
+    welcomeSeen: () => db.getFirstSync<{ welcome_seen: number }>(
+      'SELECT welcome_seen FROM app_preferences WHERE id = 1',
+    )?.welcome_seen === 1,
+    completeWelcome() {
+      db.runSync('UPDATE app_preferences SET welcome_seen = 1 WHERE id = 1');
+    },
     profile: () => db.getFirstSync<Profile>('SELECT weight, height FROM profile WHERE id = 1')!,
     saveProfile({ weight, height }: Profile) {
       db.runSync('UPDATE profile SET weight = ?, height = ? WHERE id = 1', weight, height);
@@ -116,8 +131,8 @@ export function createStore(db: DB) {
     },
     routine,
     routines: () => db.getAllSync<{ id: number }>('SELECT id FROM routines ORDER BY id DESC').flatMap(({ id }) => routine(id) ?? []),
-    deleteFreeRoutine(id: number) {
-      db.runSync('DELETE FROM routines WHERE id = ? AND weekly = 0', id);
+    deleteRoutine(id: number) {
+      db.runSync('DELETE FROM routines WHERE id = ?', id);
     },
     saveRoutine(input: RoutineInput, id?: number) {
       const name = input.name.trim();
@@ -180,12 +195,23 @@ export function createStore(db: DB) {
       }));
       return { ...row, items };
     },
-    saveSet(sessionId: number, exerciseId: number, set: SetEntry) {
-      return db.runSync(`UPDATE session_sets SET reps = ?, weight = ?, noLoad = ?
+    workoutExercise(sessionId: number, exerciseId: number): WorkoutExercise | null {
+      const exercise = db.getFirstSync<Omit<WorkoutExercise, 'sets'>>(`
+        SELECT e.id, e.name, e.muscle, e.goalSets, e.goalReps
+        FROM session_exercises e JOIN sessions s ON e.session_id = s.id
+        WHERE e.id = ? AND s.id = ? AND s.finished IS NULL`, exerciseId, sessionId);
+      if (!exercise) return null;
+      const sets = db.getAllSync<WorkoutSet>(`
+        SELECT number, reps, weight, noLoad, loadCleared FROM session_sets
+        WHERE exercise_id = ? ORDER BY number`, exerciseId);
+      return { ...exercise, sets };
+    },
+    saveSet(sessionId: number, exerciseId: number, set: SetEntry, loadCleared: 0 | 1 = 0) {
+      return db.runSync(`UPDATE session_sets SET reps = ?, weight = ?, noLoad = ?, loadCleared = ?
         WHERE exercise_id = ? AND number = ? AND EXISTS (
           SELECT 1 FROM session_exercises e JOIN sessions s ON e.session_id = s.id
           WHERE e.id = session_sets.exercise_id AND s.id = ? AND s.finished IS NULL
-        )`, set.reps, set.weight, set.noLoad, exerciseId, set.number, sessionId).changes;
+        )`, set.reps, set.weight, set.noLoad, loadCleared, exerciseId, set.number, sessionId).changes;
     },
     finish(id: number) {
       db.runSync('UPDATE sessions SET finished = ? WHERE id = ? AND finished IS NULL', new Date().toISOString(), id);

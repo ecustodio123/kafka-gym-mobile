@@ -43,7 +43,9 @@ export type Routine = { id: number; name: string; weekly: 0 | 1; lists: Partial<
 export type RoutineInput = Omit<Routine, 'id'>;
 export type SessionSummary = { id: number; routine: string; day: Day; started: string; finished: string | null; exercises: number };
 export type SetEntry = { number: number; reps: number | null; weight: number | null; noLoad: 0 | 1 };
+export type WorkoutSet = SetEntry & { loadCleared: 0 | 1 };
 export type SessionExercise = { id: number; name: string; muscle: Group; goalSets: number; goalReps: number; sets: SetEntry[] };
+export type WorkoutExercise = Omit<SessionExercise, 'sets'> & { sets: WorkoutSet[] };
 export type Session = SessionSummary & { items: SessionExercise[] };
 
 export function decimal(text: string): number | null | undefined {

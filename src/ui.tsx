@@ -1,8 +1,9 @@
 // Hallmark: dark training log with a mint action accent and compact exercise rows.
 // Large controls and consistent numeric columns keep the session usable between sets.
-import type { ComponentProps, ReactNode, Ref } from 'react';
+import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 
 export const colors = {
   bg: '#101311',
@@ -24,7 +25,7 @@ export function Icon({ name, color = colors.mint, size = 22 }: { name: IconName;
 }
 
 export function Page({ children, footer, scrollRef }: {
-  children: ReactNode; footer?: ReactNode; scrollRef?: Ref<ScrollView>;
+  children: ReactNode; footer?: ReactNode; scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
   return (
     <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -53,23 +54,25 @@ export function Button({ label, onPress, icon, secondary = false, disabled = fal
   </Pressable>;
 }
 
-export function IconButton({ label, icon, onPress, disabled = false }: {
-  label: string; icon: IconName; onPress: () => void; disabled?: boolean;
+export function IconButton({ label, icon, onPress, disabled = false, expanded }: {
+  label: string; icon: IconName; onPress: () => void; disabled?: boolean; expanded?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled, expanded }}
     disabled={disabled} onPress={onPress}
     style={({ pressed }) => [s.iconButton, pressed && s.pressed, disabled && s.disabled]}>
     <Icon name={icon} size={20} />
   </Pressable>;
 }
 
-export function Chip({ label, selected, onPress, accessibilityLabel }: {
+export function Chip({ label, selected, onPress, accessibilityLabel, style, marked = false }: {
   label: string; selected: boolean; onPress: () => void; accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>; marked?: boolean;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
     accessibilityState={{ selected }} onPress={onPress}
-    style={({ pressed }) => [s.chip, selected && s.chipSelected, pressed && s.pressed]}>
+    style={({ pressed }) => [s.chip, style, selected && s.chipSelected, pressed && s.pressed]}>
     <Text style={[s.chipText, selected && s.secondaryText]}>{label}</Text>
+    {marked && <View style={s.chipDot} />}
   </Pressable>;
 }
 
@@ -101,9 +104,11 @@ export function errorMessage(error: unknown) {
     : 'No pudimos guardar los cambios. Vuelve a intentarlo.';
 }
 
+export const pagePadding = 20;
+
 export const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.bg },
-  pageInner: { width: '100%', maxWidth: 650, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 32, gap: 18 },
+  pageInner: { width: '100%', maxWidth: 650, alignSelf: 'center', paddingHorizontal: pagePadding, paddingTop: 18, paddingBottom: 32, gap: 18 },
   footer: { width: '100%', maxWidth: 650, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 10,
     borderTopWidth: 1, borderTopColor: colors.border },
   heading: { gap: 7 },
@@ -132,6 +137,7 @@ export const s = StyleSheet.create({
   chip: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 11, paddingHorizontal: 10,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.panel },
   chipSelected: { backgroundColor: colors.mintDeep, borderColor: colors.mint },
+  chipDot: { position: 'absolute', bottom: 6, width: 4, height: 4, borderRadius: 2, backgroundColor: colors.mint },
   chipText: { color: colors.muted, fontSize: 14, fontWeight: '700' },
   field: { gap: 7 },
   label: { color: colors.muted, fontSize: 14, fontWeight: '700' },

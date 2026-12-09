@@ -9,6 +9,7 @@ import type { Exercise, Planned } from '../src/model.ts';
 import { expandedSeed, seed } from '../src/catalog.ts';
 import { groups } from '../src/model.ts';
 import { createStore, migrate } from '../src/store.ts';
+import { suggestedLoad } from '../src/workout-sets.ts';
 
 type Value = string | number | null;
 
@@ -43,6 +44,37 @@ function database(path: string) {
 function plan(exercise: Exercise, sets: number, reps: number): Planned {
   return { exerciseId: exercise.id, name: exercise.name, muscle: exercise.muscle, sets, reps };
 }
+
+test('la bienvenida se guarda al actualizar una base con datos y persiste al reabrir', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'kafka-gym-welcome-'));
+  const path = join(directory, 'workout.sqlite');
+  try {
+    const previous = database(path);
+    try {
+      previous.store.saveProfile({ weight: 75, height: 170 });
+      previous.sqlite.exec('DROP TABLE app_preferences; PRAGMA user_version = 3');
+    } finally {
+      previous.close();
+    }
+    const updated = database(path);
+    try {
+      assert.equal(updated.store.welcomeSeen(), false);
+      updated.store.completeWelcome();
+      updated.store.completeWelcome();
+    } finally {
+      updated.close();
+    }
+    const reopened = database(path);
+    try {
+      assert.equal(reopened.store.welcomeSeen(), true);
+      assert.deepEqual(reopened.store.profile(), { weight: 75, height: 170 });
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test('perfil y rutina de dos días sobreviven al cierre y conservan el historial', () => {
   const directory = mkdtempSync(join(tmpdir(), 'kafka-gym-'));
@@ -188,7 +220,7 @@ test('una actualización desde la versión 1 amplía el catálogo y conserva sus
     try {
       // Recreate the original catalogue before adding records as a version 1 user.
       previous.sqlite.prepare('DELETE FROM exercises WHERE id > ?').run(seed.length);
-      previous.sqlite.exec('PRAGMA user_version = 1');
+      previous.sqlite.exec('ALTER TABLE session_sets DROP COLUMN loadCleared; DROP TABLE app_preferences; PRAGMA user_version = 1');
       const exercise = previous.store.exercises().find(item => item.name === 'Press de banca')!;
       previous.store.saveExercise({ ...exercise, name: 'Mi press plano' }, exercise.id);
       const duplicate = expandedSeed.find(item => item.name === 'Press plano con mancuernas')!;
@@ -209,7 +241,7 @@ test('una actualización desde la versión 1 amplía el catálogo y conserva sus
       assert.equal(catalog.find(item => item.id === customId)?.instructions, 'Mis indicaciones.');
       assert.equal(updated.store.routine(routineId)?.lists[0]?.[0].name, 'Mi press plano');
       assert.equal(updated.store.session(sessionId)?.items[0].name, 'Mi press plano');
-      assert.equal(updated.sqlite.prepare('PRAGMA user_version').get()?.user_version, 2);
+      assert.equal(updated.sqlite.prepare('PRAGMA user_version').get()?.user_version, 4);
     } finally {
       updated.close();
     }
@@ -243,7 +275,7 @@ test('el catálogo filtra antes de paginar y ajusta páginas que dejan de existi
   assert.deepEqual(catalogPage(exercises, 'hip thrust', 'Tríceps', 1), { items: [], index: 0, pageCount: 0 });
 });
 
-test('eliminar una rutina libre conserva las sesiones y protege las rutinas semanales', () => {
+test('eliminar rutinas libres y semanales conserva sus sesiones', () => {
   const { store, sqlite, close } = database(':memory:');
 
   try {
@@ -251,25 +283,75 @@ test('eliminar una rutina libre conserva las sesiones y protege las rutinas sema
     const items = [plan(exercise, 1, 8)];
     const freeId = store.saveRoutine({ name: 'Libre', weekly: 0, lists: { 0: items } });
     const emptyId = store.saveRoutine({ name: 'Por error', weekly: 0, lists: {} });
-    const weeklyId = store.saveRoutine({ name: 'Semanal', weekly: 1, lists: { 1: items } });
+    const weeklyId = store.saveRoutine({ name: 'Semanal', weekly: 1, lists: { 1: items, 3: items } });
+    const otherId = store.saveRoutine({ name: 'Otra rutina', weekly: 1, lists: { 1: items } });
     const finishedId = store.start(freeId, 0);
     store.finish(finishedId);
-    const activeId = store.start(freeId, 0);
+    const activeId = store.start(weeklyId, 3);
     const active = store.session(activeId)!;
     const set = { number: 1, reps: 8, weight: 10, noLoad: 0 } as const;
     store.saveSet(activeId, active.items[0].id, set);
 
-    store.deleteFreeRoutine(freeId);
-    store.deleteFreeRoutine(emptyId);
-    store.deleteFreeRoutine(weeklyId);
+    store.deleteRoutine(freeId);
+    store.deleteRoutine(emptyId);
+    store.deleteRoutine(weeklyId);
 
-    assert.deepEqual(store.routines().map(item => item.id), [weeklyId]);
-    assert.equal(sqlite.prepare('SELECT COUNT(*) AS total FROM plans WHERE routine_id = ?').get(freeId)?.total, 0);
+    assert.deepEqual(store.routines().map(item => item.id), [otherId]);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS total FROM plans WHERE routine_id IN (?, ?)').get(freeId, weeklyId)?.total, 0);
     assert.equal(store.active()?.id, activeId);
     assert.deepEqual(store.session(activeId)?.items[0].sets, [set]);
     assert.deepEqual(store.history().map(item => item.id), [finishedId]);
     assert.equal(store.session(finishedId)?.items[0].name, exercise.name);
   } finally {
     close();
+  }
+});
+
+test('sugiere la última carga de un ejercicio sin registrar las series que aún no se tocaron', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'kafka-gym-sets-'));
+  const path = join(directory, 'workout.sqlite');
+
+  try {
+    const first = database(path);
+    let sessionId: number;
+    let exerciseId: number;
+    try {
+      const [firstExercise, secondExercise] = first.store.exercises();
+      const routine = first.store.saveRoutine({
+        name: 'Fuerza', weekly: 0, lists: { 0: [plan(firstExercise, 4, 8), plan(secondExercise, 2, 10)] },
+      });
+      sessionId = first.store.start(routine, 0);
+      const [exercise, other] = first.store.session(sessionId)!.items;
+      exerciseId = exercise.id;
+      first.store.saveSet(sessionId, exerciseId, { number: 1, reps: 8, weight: 10, noLoad: 0 });
+      let sets = first.store.workoutExercise(sessionId, exerciseId)!.sets;
+      assert.deepEqual(suggestedLoad(sets, 1), { weight: 10, noLoad: 0 });
+      assert.equal(sets[1].weight, null);
+      assert.equal(suggestedLoad(first.store.workoutExercise(sessionId, other.id)!.sets, 1), null);
+
+      first.store.saveSet(sessionId, exerciseId, { number: 2, reps: 8, weight: 0, noLoad: 0 });
+      sets = first.store.workoutExercise(sessionId, exerciseId)!.sets;
+      assert.deepEqual(suggestedLoad(sets, 2), { weight: 0, noLoad: 0 });
+      first.store.saveSet(sessionId, exerciseId, { number: 3, reps: null, weight: null, noLoad: 0 }, 1);
+    } finally {
+      first.close();
+    }
+
+    const reopened = database(path);
+    try {
+      let sets = reopened.store.workoutExercise(sessionId, exerciseId)!.sets;
+      assert.equal(suggestedLoad(sets, 2), null);
+      assert.deepEqual(suggestedLoad(sets, 3), { weight: 0, noLoad: 0 });
+      reopened.store.saveSet(sessionId, exerciseId, { number: 3, reps: 8, weight: null, noLoad: 1 });
+      sets = reopened.store.workoutExercise(sessionId, exerciseId)!.sets;
+      assert.deepEqual(suggestedLoad(sets, 3), { weight: null, noLoad: 1 });
+      assert.equal(completed(sets[3]), false);
+      reopened.store.finish(sessionId);
+      assert.equal(reopened.store.workoutExercise(sessionId, exerciseId), null);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });

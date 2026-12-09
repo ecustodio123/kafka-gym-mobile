@@ -1,14 +1,29 @@
 import { useCallback, useState } from 'react';
-import { Keyboard, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { Keyboard, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { profileBmi } from '../../src/bmi';
 import { useStore } from '../../src/database';
 import { decimal, numericText } from '../../src/model';
 import type { Profile } from '../../src/model';
 import { Button, colors, errorMessage, ErrorText, Field, Heading, Icon, Page, s } from '../../src/ui';
+import type { IconName } from '../../src/ui';
+
+function Measurement({ label, value, unit, icon, inline }: {
+  label: string; value: number | null; unit: 'kg' | 'cm'; icon: IconName; inline: boolean;
+}) {
+  return <View style={[styles.metric, inline && s.grow]}>
+    <View style={styles.metricLabel}>
+      <Icon name={icon} size={16} />
+      <Text style={[s.small, s.grow]}>{label}</Text>
+    </View>
+    <Text style={styles.measure}>{value === null ? '—' : `${numericText(value)} ${unit}`}</Text>
+  </View>;
+}
 
 export default function ProfileScreen() {
   const store = useStore();
+  const { width, fontScale } = useWindowDimensions();
+  const inline = width >= 360 && fontScale <= 1.25;
   const [profile, setProfile] = useState<Profile>({ weight: null, height: null });
   const [weight, setWeight] = useState('');
   const [height, setHeight] = useState('');
@@ -45,50 +60,99 @@ export default function ProfileScreen() {
   }
 
   return <Page>
-    <Heading title="Mi perfil" subtitle="Tus medidas actuales." />
-    <View style={[s.row, styles.measurements]}>
-      <View style={[s.panel, s.grow]}>
-        <Icon name="scale-outline" />
-        <Text style={s.small}>Peso corporal</Text>
-        <Text style={styles.measure}>{profile.weight === null ? '—' : `${numericText(profile.weight)} kg`}</Text>
+    <View style={styles.content}>
+      <Heading title="Mi perfil" />
+      <View style={[s.panel, styles.measurements, inline && styles.inline]}>
+        <Measurement label="Peso corporal" value={profile.weight} unit="kg" icon="scale-outline" inline={inline} />
+        <View style={inline ? styles.verticalDivider : styles.horizontalDivider} />
+        <Measurement label="Altura" value={profile.height} unit="cm" icon="resize-outline" inline={inline} />
       </View>
-      <View style={[s.panel, s.grow]}>
-        <Icon name="resize-outline" />
-        <Text style={s.small}>Altura</Text>
-        <Text style={styles.measure}>{profile.height === null ? '—' : `${numericText(profile.height)} cm`}</Text>
-      </View>
-    </View>
-    <View style={s.panel}>
-      <View style={s.between}>
-        <Text accessibilityRole="header" style={[s.h3, s.grow]}>Índice de masa corporal (IMC)</Text>
-        <Icon name="pulse-outline" />
-      </View>
-      {bmi ? <>
-        <View style={s.row}>
-          <Text style={styles.measure}>{bmi.display}</Text>
-          <Text style={s.small}>kg/m²</Text>
+
+      <View style={[s.panel, styles.bmiPanel]}>
+        <View style={s.between}>
+          <Text accessibilityRole="header" style={[s.h3, s.grow]}>Índice de masa corporal (IMC)</Text>
+          <View style={styles.bmiIcon}><Icon name="pulse-outline" size={22} /></View>
         </View>
-        <Text style={[s.label, s.mint]}>{bmi.label}</Text>
-        <Text style={s.text}>{bmi.message}</Text>
-        <Text style={s.small}>Referencia orientativa para personas de 20 años o más.</Text>
-      </> : <Text style={s.muted}>Guarda tu peso y tu talla para calcular el IMC.</Text>}
+        {bmi ? <>
+          <View style={styles.bmiResult}>
+            <Text style={styles.bmiNumber}>{bmi.display}</Text>
+            <Text style={s.small}>kg/m²</Text>
+          </View>
+          <View style={styles.bmiBadge}>
+            <Text style={[s.label, s.mint]}>{bmi.label}</Text>
+          </View>
+          <View style={styles.bmiNotes}>
+            <Text style={s.text}>{bmi.message}</Text>
+            <Text style={s.small}>Referencia orientativa para personas de 20 años o más.</Text>
+          </View>
+        </> : <Text style={s.muted}>Guarda tu peso y tu talla para calcular el IMC.</Text>}
+      </View>
+
+      <View style={[s.panel, styles.form]}>
+        <View style={[s.wrap, styles.formHeading]}>
+          <Text accessibilityRole="header" style={s.h3}>Editar medidas</Text>
+          {saved && <View style={styles.saved}>
+            <Icon name="checkmark-circle-outline" size={16} />
+            <Text accessibilityLiveRegion="polite" style={[s.small, s.mint]}>Medidas guardadas.</Text>
+          </View>}
+        </View>
+        <View style={[styles.fields, inline && styles.inline]}>
+          <Field label="Peso corporal (kg)" style={inline ? s.grow : undefined} value={weight}
+            onChangeText={value => { setWeight(value); setSaved(false); setMessage(''); }}
+            inputMode="decimal" placeholder="Opcional" maxLength={10} />
+          <Field label="Altura (cm)" style={inline ? s.grow : undefined} value={height}
+            onChangeText={value => { setHeight(value); setSaved(false); setMessage(''); }}
+            inputMode="decimal" placeholder="Opcional" maxLength={10} />
+        </View>
+        <ErrorText message={message} />
+        <Button label="Guardar perfil" icon="checkmark" onPress={save} />
+      </View>
+      <Button label="Volver a ver la guía" icon="help-circle-outline" secondary onPress={() => router.push('/guia')} />
+      <View style={s.row}>
+        <Icon color={colors.muted} size={17} name="phone-portrait-outline" />
+        <Text style={[s.small, s.grow]}>Tus datos se guardan en este dispositivo.</Text>
+      </View>
     </View>
-    <View style={s.panel}>
-      <Text accessibilityRole="header" style={s.h3}>Editar medidas</Text>
-      <Field label="Peso corporal (kg)" value={weight} onChangeText={value => { setWeight(value); setSaved(false); }}
-        inputMode="decimal" placeholder="Opcional" maxLength={10} />
-      <Field label="Altura (cm)" value={height} onChangeText={value => { setHeight(value); setSaved(false); }}
-        inputMode="decimal" placeholder="Opcional" maxLength={10} />
-      <ErrorText message={message} />
-      {saved && <Text accessibilityLiveRegion="polite" style={[s.text, s.mint]}>Medidas guardadas.</Text>}
-      <Button label="Guardar perfil" icon="checkmark" onPress={save} />
-    </View>
-    <View style={s.row}><Icon color={colors.muted} size={18} name="phone-portrait-outline" />
-      <Text style={[s.small, s.grow]}>Tus datos se guardan en este dispositivo.</Text></View>
   </Page>;
 }
 
 const styles = StyleSheet.create({
-  measurements: { alignItems: 'stretch' },
-  measure: { color: colors.mint, fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  content: { gap: 12 },
+  inline: { flexDirection: 'row', alignItems: 'stretch' },
+  measurements: { padding: 14, gap: 14 },
+  metric: { gap: 5 },
+  metricLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  measure: { color: colors.text, fontSize: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  verticalDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  horizontalDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  bmiPanel: { gap: 8 },
+  bmiIcon: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.mintDeep,
+    borderRadius: 12,
+  },
+  bmiResult: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 8 },
+  bmiNumber: {
+    color: colors.mint,
+    fontSize: 44,
+    fontWeight: '800',
+    letterSpacing: -1.5,
+    fontVariant: ['tabular-nums'],
+  },
+  bmiBadge: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: colors.mintDeep,
+  },
+  bmiNotes: { marginTop: 4, gap: 6 },
+  form: { gap: 12 },
+  formHeading: { justifyContent: 'space-between' },
+  fields: { gap: 10 },
+  saved: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 5 },
 });

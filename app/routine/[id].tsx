@@ -11,10 +11,13 @@ import { Button, Chip, Empty, errorMessage, ErrorText, Field, Heading, IconButto
 type PlanDraft = Omit<Planned, 'sets' | 'reps'> & { sets: string; reps: string };
 type Lists = Partial<Record<Day, PlanDraft[]>>;
 
-function RoutineEditor({ original, initialDay }: { original?: Routine; initialDay?: Weekday }) {
+function RoutineEditor({ original, initialDay, startAsWeeklyPlan }: {
+  original?: Routine; initialDay?: Weekday; startAsWeeklyPlan: boolean;
+}) {
   const store = useStore();
-  const [name, setName] = useState(original?.name ?? (initialDay ? `Rutina del ${dayName(initialDay).toLowerCase()}` : ''));
-  const [weekly, setWeekly] = useState(original ? original.weekly === 1 : !!initialDay);
+  const suggestedName = initialDay && !startAsWeeklyPlan ? `Rutina del ${dayName(initialDay).toLowerCase()}` : '';
+  const [name, setName] = useState(original?.name ?? suggestedName);
+  const [weekly, setWeekly] = useState(original ? original.weekly === 1 : startAsWeeklyPlan || !!initialDay);
   const [day, setDay] = useState<Weekday>(() => initialDay ?? days.find(item => original?.lists[item.id]?.length)?.id ?? weekday(new Date()));
   const [lists, setLists] = useState<Lists>(() => {
     const draft: Lists = {};
@@ -26,6 +29,7 @@ function RoutineEditor({ original, initialDay }: { original?: Routine; initialDa
   });
   const [picker, setPicker] = useState(false);
   const [error, setError] = useState('');
+  const title = original ? 'Editar rutina' : startAsWeeklyPlan && weekly ? 'Nueva rutina semanal' : 'Nueva rutina';
   const bucket = weekly ? day : 0;
   const items = lists[bucket] ?? [];
 
@@ -90,8 +94,8 @@ function RoutineEditor({ original, initialDay }: { original?: Routine; initialDa
   }
 
   return <Page>
-    <Stack.Screen options={{ title: original ? 'Editar rutina' : 'Nueva rutina' }} />
-    <Heading title={original ? 'Editar rutina' : 'Nueva rutina'} />
+    <Stack.Screen options={{ title }} />
+    <Heading title={title} />
     <Field label="Nombre de la rutina" value={name} onChangeText={setName} placeholder="Ej. Fuerza semanal" maxLength={80} />
     <View style={s.stack}>
       <Text style={s.label}>Organización</Text>
@@ -131,10 +135,11 @@ function RoutineEditor({ original, initialDay }: { original?: Routine; initialDa
 }
 
 export default function RoutineScreen() {
-  const { id, day } = useLocalSearchParams<{ id: string; day?: string }>();
+  const { id, day, mode } = useLocalSearchParams<{ id: string; day?: string; mode?: string }>();
   const initialDay = days.find(item => String(item.id) === day)?.id;
   const store = useStore();
   const original = id === 'new' ? undefined : store.routine(Number(id));
   if (original === null) return <Page><Empty icon="clipboard-outline" title="Rutina no disponible" /></Page>;
-  return <RoutineEditor key={`${id}/${day ?? ''}`} original={original} initialDay={initialDay} />;
+  return <RoutineEditor key={`${id}/${day ?? ''}/${mode ?? ''}`} original={original}
+    initialDay={initialDay} startAsWeeklyPlan={mode === 'weekly'} />;
 }

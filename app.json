@@ -10,7 +10,7 @@
     ],
     "userInterfaceStyle": "dark",
     "backgroundColor": "#101311",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/kafka-gym-app-icon.png",
     "ios": {
       "bundleIdentifier": "com.kafkagym.mobile",
       "supportsTablet": true
@@ -19,7 +19,7 @@
       "package": "com.kafkagym.mobile",
       "allowBackup": false,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive.png",
+        "foregroundImage": "./assets/kafka-gym-foreground.png",
         "backgroundColor": "#101311"
       }
     },
@@ -30,8 +30,8 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#101311",
-          "image": "./assets/adaptive.png",
-          "imageWidth": 124
+          "image": "./assets/kafka-gym-foreground.png",
+          "imageWidth": 156
         }
       ]
     ],
@@ -40,6 +40,12 @@
       "eas": {
         "projectId": "d8948838-b084-4d21-827e-067b39fa032a"
       }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d8948838-b084-4d21-827e-067b39fa032a"
     }
   }
 }

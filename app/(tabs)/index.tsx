@@ -1,19 +1,20 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useStore } from '../../src/database';
-import { dateInWeek, dateText, dayName, weekday } from '../../src/model';
+import { dateInWeek, dateText, dayName, days, weekday } from '../../src/model';
 import type { Day, Planned, Routine, SessionSummary, Weekday } from '../../src/model';
-import { DeleteFreeRoutineButton, SessionCard, WeekdayPicker } from '../../src/routine-ui';
+import { DeleteRoutineButton, SessionCard, WeekdayPicker } from '../../src/routine-ui';
 import { Button, colors, errorMessage, ErrorText, Heading, Icon, Page, s } from '../../src/ui';
+import { WeeklyPlanCard } from '../../src/weekly-plan-card';
 
-function TrainingOption({ routine, items, disabled, onStart, action }: {
-  routine: Routine; items: Planned[]; disabled: boolean; onStart: () => void; action?: ReactNode;
+function TrainingOption({ routine, items, disabled, onStart, onDeleted }: {
+  routine: Routine; items: Planned[]; disabled: boolean; onStart: () => void; onDeleted: () => void;
 }) {
   return <View style={s.panel}>
     <View style={s.between}>
       <Text accessibilityRole="header" style={[s.h3, s.grow]}>{routine.name}</Text>
-      {action}
+      <DeleteRoutineButton routine={routine} onDeleted={onDeleted} />
     </View>
     <Text style={s.muted}>{items.map(item => item.name).join(', ') || 'Sin ejercicios'}</Text>
     {!!items.length && <Button label={`Entrenar ${routine.name}`} icon="play-outline" secondary disabled={disabled} onPress={onStart} />}
@@ -24,16 +25,19 @@ export default function RoutinesScreen() {
   const store = useStore();
   const [today, setToday] = useState(() => new Date());
   const [selectedDay, setSelectedDay] = useState<Weekday | null>(null);
+  const [menuId, setMenuId] = useState<number | null>(null);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [active, setActive] = useState<SessionSummary | null>(null);
   const [error, setError] = useState('');
   const opening = useRef(false);
+  const reloadRoutines = useCallback(() => { setRoutines(store.routines()); }, [store]);
 
   useFocusEffect(useCallback(() => {
     function refresh() {
       opening.current = false;
       setError('');
-      setRoutines(store.routines());
+      setMenuId(null);
+      reloadRoutines();
       setActive(store.active());
       setToday(new Date());
     }
@@ -46,7 +50,7 @@ export default function RoutinesScreen() {
       return now.toDateString() === current.toDateString() ? current : now;
     }), 30_000);
     return () => { subscription.remove(); clearInterval(timer); };
-  }, [store]));
+  }, [reloadRoutines, store]));
 
   const currentDay = weekday(today);
   const day = selectedDay ?? currentDay;
@@ -56,6 +60,9 @@ export default function RoutinesScreen() {
   const sessions = store.historyOn(viewedDate);
   const planned = routines.filter(routine => routine.weekly && routine.lists[day]?.length);
   const free = routines.filter(routine => !routine.weekly);
+  const scheduledDays = new Set(days.filter(item => routines.some(
+    routine => routine.weekly && routine.lists[item.id]?.length,
+  )).map(item => item.id));
 
   function train(routineId?: number, listDay: Day = 0) {
     if (opening.current) return;
@@ -79,8 +86,11 @@ export default function RoutinesScreen() {
         </View>
         <Icon name="calendar-outline" size={32} />
       </View>
-      <WeekdayPicker selected={day} today={currentDay} onChange={next => setSelectedDay(next === currentDay ? null : next)} />
     </View>
+    <WeekdayPicker selected={day} today={currentDay} scheduledDays={scheduledDays} onChange={next => {
+      setMenuId(null);
+      setSelectedDay(next === currentDay ? null : next);
+    }} />
 
     {active && <View style={s.panel}>
       <View style={s.stack}>
@@ -104,14 +114,16 @@ export default function RoutinesScreen() {
       <Button label={`Crear rutina del ${dayLabel}`} icon="add"
         onPress={() => router.push({ pathname: '/routine/[id]', params: { id: 'new', day: String(day) } })} />
     </View>}
-    {planned.map(routine => <TrainingOption key={routine.id} routine={routine} items={routine.lists[day]!}
-      disabled={!!active} onStart={() => train(routine.id, day)} />)}
+    {planned.map(routine => <WeeklyPlanCard key={`${routine.id}-${day}`} routine={routine} day={day}
+      disabled={!!active} menuOpen={menuId === routine.id}
+      onToggleMenu={() => setMenuId(current => current === routine.id ? null : routine.id)}
+      onStart={() => train(routine.id, day)} onDeleted={reloadRoutines}
+      onEdit={() => router.push({ pathname: '/routine/[id]', params: { id: String(routine.id), day: String(day) } })} />)}
 
     {!!free.length && <>
       <Text accessibilityRole="header" style={s.h2}>Rutinas libres</Text>
       {free.map(routine => <TrainingOption key={routine.id} routine={routine} items={routine.lists[0] ?? []}
-        disabled={!!active} onStart={() => train(routine.id)}
-        action={<DeleteFreeRoutineButton routine={routine} onDeleted={() => setRoutines(store.routines())} />} />)}
+        disabled={!!active} onStart={() => train(routine.id)} onDeleted={reloadRoutines} />)}
     </>}
   </Page>;
 }

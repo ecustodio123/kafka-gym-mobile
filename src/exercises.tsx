@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Keyboard, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useStore } from './database';
@@ -18,7 +18,7 @@ export function Catalog({ items, selected, select, edit, header, action }: {
   const [group, setGroup] = useState<Group | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [requestedPage, setRequestedPage] = useState(0);
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const page = catalogPage(items, query, group, requestedPage);
 
   if (requestedPage !== page.index) setRequestedPage(page.index);
